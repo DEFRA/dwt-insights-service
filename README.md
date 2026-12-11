@@ -1,6 +1,6 @@
 # dwt-insights-service
 
-Core delivery platform Node.js Backend Template.
+Produces insights from waste movement records for regulators to analyse, starting with checking the permit numbers on them.
 
 - [Requirements](#requirements)
   - [Node.js](#nodejs)
