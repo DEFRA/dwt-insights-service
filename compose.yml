@@ -39,7 +39,7 @@ services:
 
   ################################################################################
 
-  cdp-node-backend-template:
+  dwt-insights-service:
     build:
       context: .
       target: development
