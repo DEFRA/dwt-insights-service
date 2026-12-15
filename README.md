@@ -67,6 +67,8 @@ To run the application in `development` mode run:
 npm run dev
 ```
 
+It needs a queue to read movement events from, so set the local stack's settings first (see [Movement events](#movement-events)), for example in a `.env` file, which `npm run dev` loads.
+
 ### Testing
 
 To test the application run:

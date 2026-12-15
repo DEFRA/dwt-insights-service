@@ -114,8 +114,19 @@ export function describeMessage(message) {
 
   return [
     `message ${message.MessageId}`,
-    `event ${event.id ?? 'unknown'}`,
-    `movement ${event.subject ?? 'unknown'}`,
-    `revision ${event.revision ?? 'unknown'}`
+    `event ${loggable(event.id)}`,
+    `movement ${loggable(event.subject)}`,
+    `revision ${loggable(event.revision)}`
   ].join(', ')
+}
+
+/**
+ * A value from a message that may not be valid, as it can go in a log line
+ * @param {any} value - The value
+ * @returns {string} The value, or "unknown" when it isn't a string or number
+ */
+function loggable(value) {
+  return ['string', 'number'].includes(typeof value)
+    ? JSON.stringify(value).replaceAll('"', '')
+    : 'unknown'
 }

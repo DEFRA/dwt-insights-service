@@ -111,10 +111,22 @@ describe('#describeMessage', () => {
     )
   })
 
+  test('Should keep a value on one line', () => {
+    const message = {
+      MessageId: 'message-1',
+      Body: JSON.stringify({ ...event, subject: 'movement\n1' })
+    }
+
+    expect(describeMessage(message)).toBe(
+      'message message-1, event event-1, movement movement\\n1, revision 2'
+    )
+  })
+
   test.each([
     ['not JSON', 'not json'],
     ['JSON null', 'null'],
-    ['missing', undefined]
+    ['missing', undefined],
+    ['JSON with ids that are not text', JSON.stringify({ id: {}, subject: [] })]
   ])('Should name only the message when its body is %s', (_, body) => {
     const message = { MessageId: 'message-1', Body: body }
 

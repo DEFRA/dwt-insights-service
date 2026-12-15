@@ -181,7 +181,8 @@ describe('#movementEventsConsumer', () => {
       expect(sentCommands(sqs, ReceiveMessageCommand).length).toBeGreaterThan(0)
     })
     expect(
-      sentCommands(sqs, ReceiveMessageCommand)[0].input.AttributeNames
+      sentCommands(sqs, ReceiveMessageCommand)[0].input
+        .MessageSystemAttributeNames
     ).toContain('ApproximateReceiveCount')
   })
 

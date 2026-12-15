@@ -2,6 +2,9 @@
 
 services:
   dwt-insights-service:
+    # A local name, so the build won't replace a pulled published image if the
+    # shared stack adds this service
+    image: dwt-insights-service:local
     # Paths here resolve against the shared file's folder, so use where compose
     # is run from: this repo's root
     build:

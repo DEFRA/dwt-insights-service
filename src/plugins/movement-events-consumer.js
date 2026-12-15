@@ -47,7 +47,7 @@ export const movementEventsConsumer = {
         queueUrl,
         sqs,
         // How many times the message has been received, to log on failure
-        attributeNames: ['ApproximateReceiveCount'],
+        messageSystemAttributeNames: ['ApproximateReceiveCount'],
         handleMessage: async (message) => {
           const event = parseMovementEvent(message.Body)
 
@@ -98,7 +98,7 @@ export const movementEventsConsumer = {
 
         server.logger.error(
           error,
-          `Movement events queue ${queueName} error${about}: ${error.message}`
+          `Movement events queue ${queueName} error${about}: ${reasonFor(error)}`
         )
       })
 
@@ -114,9 +114,10 @@ export const movementEventsConsumer = {
         server.logger.info(`Reading movement events from ${queueName}`)
       })
 
-      // Before Mongo closes on stop, so nothing is handled without it.
-      // Aborting cancels the long poll, so it can't receive more messages. A
-      // message still being handled isn't deleted, so it's delivered again
+      // Stops polling before Mongo closes on stop. Aborting cancels the long
+      // poll, and any delete in progress, so a message being handled is
+      // delivered again. Stop doesn't wait for a handler that's still running,
+      // which is fine while handling only logs, but not once it writes to Mongo
       server.ext('onPreStop', () => {
         isStopping = true
         consumer.stop({ abort: true })
@@ -146,8 +147,18 @@ async function getQueueUrl(sqs, queueName, logger) {
   } catch (error) {
     logger.error(
       error,
-      `Could not find the movement events queue ${queueName}: ${error.message}`
+      `Could not find the movement events queue ${queueName}: ${reasonFor(error)}`
     )
     throw error
   }
+}
+
+/**
+ * Why an AWS call failed, for a log line. A refused connection has an empty
+ * message, so its code is used instead
+ * @param {any} error - The error
+ * @returns {string} The reason
+ */
+function reasonFor(error) {
+  return error.message || error.code || error.cause?.code || error.name
 }
