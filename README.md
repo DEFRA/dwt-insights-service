@@ -150,7 +150,20 @@ AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test aws sns publish \
   --message '{"specversion":"1.0","id":"event-1","source":"waste-movement-backend","type":"uk.gov.defra.dwt.movement.received","subject":"movement-1","revision":1,"data":{"movement":{}}}'
 ```
 
-To run the service outside Docker against the local stack, set `AWS_ENDPOINT_URL=http://localhost:3006` and the test credentials above. Set `MOVEMENT_EVENTS_CONSUMER_ENABLED=false` to run it without a queue.
+To run the service outside Docker against the local stack, set:
+
+```bash
+AWS_ENDPOINT_URL=http://localhost:3006
+AWS_ACCESS_KEY_ID=test
+AWS_SECRET_ACCESS_KEY=test
+# The shared stack's MongoDB is a replica set that names itself mongodb:27017,
+# which only resolves inside Docker
+MONGO_URI=mongodb://localhost:27017/?directConnection=true
+# 3001 is taken by the shared stack's external API
+PORT=3008
+```
+
+The service won't start if it can't find its queue. Set `MOVEMENT_EVENTS_CONSUMER_ENABLED=false` to run it without one.
 
 ## Development helpers
 

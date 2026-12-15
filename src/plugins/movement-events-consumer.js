@@ -41,9 +41,7 @@ export const movementEventsConsumer = {
           useQueueUrlAsEndpoint: false
         })
 
-      const { QueueUrl: queueUrl } = await sqs.send(
-        new GetQueueUrlCommand({ QueueName: queueName })
-      )
+      const queueUrl = await getQueueUrl(sqs, queueName, server.logger)
 
       const consumer = Consumer.create({
         queueUrl,
@@ -104,7 +102,8 @@ export const movementEventsConsumer = {
         )
       })
 
-      // Poll straight away again once SQS answers
+      // Stop waiting between polls once SQS answers again. The consumer reads
+      // the wait when a poll starts, so a change takes effect a poll later
       const pollWithoutWaiting = () =>
         consumer.updateOption('pollingWaitTimeMs', 0)
       consumer.on('empty', pollWithoutWaiting)
@@ -127,5 +126,28 @@ export const movementEventsConsumer = {
         }
       })
     }
+  }
+}
+
+/**
+ * Looks the queue up by name, logging a failure with the queue's name, as the
+ * service can't start without it
+ * @param {SQSClient} sqs - The SQS client
+ * @param {string} queueName - The queue's name
+ * @param {import('pino').Logger} logger - The logger
+ * @returns {Promise<string>} The queue's URL
+ */
+async function getQueueUrl(sqs, queueName, logger) {
+  try {
+    const { QueueUrl: queueUrl } = await sqs.send(
+      new GetQueueUrlCommand({ QueueName: queueName })
+    )
+    return queueUrl
+  } catch (error) {
+    logger.error(
+      error,
+      `Could not find the movement events queue ${queueName}: ${error.message}`
+    )
+    throw error
   }
 }

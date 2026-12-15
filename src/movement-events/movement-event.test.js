@@ -41,22 +41,40 @@ describe('#parseMovementEvent', () => {
     expect(parseMovementEvent(body).time).toBe(time)
   })
 
-  test.each([
-    [
-      'another kind of event',
-      { type: 'uk.gov.defra.dwt.organisation.registered' }
-    ],
-    ['an event with no type', { type: undefined }]
-  ])('Should ignore %s', (_, change) => {
-    const body = JSON.stringify({ ...event, ...change, data: {} })
+  test('Should ignore another kind of event', () => {
+    const body = JSON.stringify({
+      ...event,
+      type: 'uk.gov.defra.dwt.organisation.registered',
+      data: {}
+    })
 
     expect(parseMovementEvent(body)).toBeNull()
   })
 
-  test.each(['null', '"text"', '[]'])(
-    'Should ignore a body that is JSON but not an event: %s',
-    (body) => {
-      expect(parseMovementEvent(body)).toBeNull()
+  test.each([
+    ['null', 'null', '"value" must be of type object'],
+    ['text', '"text"', '"value" must be of type object'],
+    ['an array', '[]', '"value" must be of type object'],
+    [
+      'an event with no type',
+      JSON.stringify({ ...event, type: undefined }),
+      '"type" is required'
+    ],
+    [
+      'an SNS notification',
+      JSON.stringify({
+        Type: 'Notification',
+        MessageId: 'message-1',
+        Message: JSON.stringify(event)
+      }),
+      '"specversion" is required'
+    ]
+  ])(
+    'Should reject JSON that is not an event, rather than ignore it: %s',
+    (_, body, reason) => {
+      expect(() => parseMovementEvent(body)).toThrow(
+        `Not a movement event: ${reason}`
+      )
     }
   )
 

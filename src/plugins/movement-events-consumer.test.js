@@ -89,6 +89,23 @@ describe('#movementEventsConsumer', () => {
     )
   })
 
+  test('Should log that it cannot find the queue, and not start', async () => {
+    const sqs = fakeSqs([])
+    sqs.send.mockRejectedValue(new Error('The queue does not exist'))
+    server = Hapi.server()
+    server.decorate('server', 'logger', { info: vi.fn(), error: vi.fn() })
+
+    await expect(
+      server.register({
+        plugin: movementEventsConsumer,
+        options: { queueName, region: 'eu-west-2', sqs }
+      })
+    ).rejects.toThrow('The queue does not exist')
+    expect(server.logger.error.mock.calls[0][1]).toBe(
+      `Could not find the movement events queue ${queueName}: The queue does not exist`
+    )
+  })
+
   test('Should log a movement event and delete it from the queue', async () => {
     const sqs = fakeSqs([
       {

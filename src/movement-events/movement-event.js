@@ -39,12 +39,14 @@ const movementEventTypePrefix = 'uk.gov.defra.dwt.movement.'
  * @param {string} body - The message body, a CloudEvent in its JSON format
  * @returns {MovementEvent | null} The event, or null when it's another kind
  * of event, which consumers ignore
- * @throws {Error} When the body isn't JSON or isn't a valid movement event
+ * @throws {Error} When the body isn't JSON, isn't an event, or isn't a valid
+ * movement event, so a message in an unexpected shape fails rather than being
+ * ignored
  */
 export function parseMovementEvent(body) {
   const event = parseJson(body)
 
-  if (!event?.type?.startsWith?.(movementEventTypePrefix)) {
+  if (isOtherKindOfEvent(event)) {
     return null
   }
 
@@ -65,6 +67,19 @@ export function parseMovementEvent(body) {
     time: value.time,
     movement: value.data.movement
   }
+}
+
+/**
+ * Whether the body is an event, but not a movement event
+ * @param {any} event - The parsed body
+ * @returns {boolean} True for another kind of event
+ */
+function isOtherKindOfEvent(event) {
+  return (
+    typeof event?.specversion === 'string' &&
+    typeof event.type === 'string' &&
+    !event.type.startsWith(movementEventTypePrefix)
+  )
 }
 
 /**
