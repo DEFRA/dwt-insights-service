@@ -10,6 +10,7 @@ import { failAction } from '#/common/helpers/fail-action.js'
 import { pulse } from '#/plugins/pulse.js'
 import { requestTracing } from '#/plugins/request-tracing.js'
 import { metrics } from '@defra/cdp-metrics'
+import { movementEventsConsumer } from '#/plugins/movement-events-consumer.js'
 
 export async function createServer() {
   const server = Hapi.server({
@@ -45,6 +46,7 @@ export async function createServer() {
   // pulse          - provides shutdown handlers
   // mongoDb        - sets up mongo connection pool and attaches to `server` and `request` objects
   // router         - routes used in the app
+  // movementEventsConsumer - reads movement events from the queue
   await server.register([
     requestLogger,
     requestTracing,
@@ -57,6 +59,16 @@ export async function createServer() {
     },
     router
   ])
+
+  if (config.get('movementEvents.isConsumerEnabled')) {
+    await server.register({
+      plugin: movementEventsConsumer,
+      options: {
+        queueName: config.get('movementEvents.queueName'),
+        region: config.get('aws.region')
+      }
+    })
+  }
 
   return server
 }

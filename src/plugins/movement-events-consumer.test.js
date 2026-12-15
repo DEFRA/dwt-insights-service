@@ -1,0 +1,227 @@
+import Hapi from '@hapi/hapi'
+import {
+  DeleteMessageCommand,
+  GetQueueUrlCommand,
+  ReceiveMessageCommand
+} from '@aws-sdk/client-sqs'
+
+import { movementEventsConsumer } from './movement-events-consumer.js'
+
+const queueName = 'dwt_insights_service_movements'
+const queueUrl = `https://sqs.eu-west-2.amazonaws.com/000000000000/${queueName}`
+
+const event = {
+  specversion: '1.0',
+  id: 'event-1',
+  source: 'waste-movement-backend',
+  type: 'uk.gov.defra.dwt.movement.received',
+  subject: 'movement-1',
+  revision: 2,
+  data: { movement: {} }
+}
+
+/**
+ * A fake SQS client that delivers the given messages once, then none
+ * @param {object[]} messages - The messages to deliver
+ * @param {Error} [receiveError] - An error to fail every receive with instead
+ * @returns {{ send: import('vitest').Mock }} The client
+ */
+function fakeSqs(messages, receiveError) {
+  let delivered = false
+
+  return {
+    send: vi.fn(async (command) => {
+      if (command instanceof GetQueueUrlCommand) {
+        return { QueueUrl: queueUrl }
+      }
+
+      if (command instanceof ReceiveMessageCommand) {
+        if (receiveError) {
+          throw receiveError
+        }
+
+        // Long polling, so an empty queue doesn't spin
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        const response = { Messages: delivered ? [] : messages }
+        delivered = true
+        return response
+      }
+
+      return {}
+    })
+  }
+}
+
+const sentCommands = (sqs, Command) =>
+  sqs.send.mock.calls
+    .map(([command]) => command)
+    .filter((command) => command instanceof Command)
+
+describe('#movementEventsConsumer', () => {
+  let server
+
+  async function startServer(sqs) {
+    server = Hapi.server()
+    server.decorate('server', 'logger', {
+      info: vi.fn(),
+      error: vi.fn()
+    })
+    await server.register({
+      plugin: movementEventsConsumer,
+      options: { queueName, region: 'eu-west-2', sqs }
+    })
+    await server.start()
+  }
+
+  afterEach(async () => {
+    await server.stop()
+  })
+
+  test('Should look up the queue by its name', async () => {
+    const sqs = fakeSqs([])
+    await startServer(sqs)
+
+    expect(sentCommands(sqs, GetQueueUrlCommand)[0].input).toEqual({
+      QueueName: queueName
+    })
+    expect(server.logger.info).toHaveBeenCalledWith(
+      `Reading movement events from ${queueName}`
+    )
+  })
+
+  test('Should log a movement event and delete it from the queue', async () => {
+    const sqs = fakeSqs([
+      {
+        MessageId: 'message-1',
+        ReceiptHandle: 'receipt-1',
+        Body: JSON.stringify(event)
+      }
+    ])
+    await startServer(sqs)
+
+    await vi.waitFor(() => {
+      expect(sentCommands(sqs, DeleteMessageCommand)).toHaveLength(1)
+    })
+    expect(sentCommands(sqs, DeleteMessageCommand)[0].input).toEqual({
+      QueueUrl: queueUrl,
+      ReceiptHandle: 'receipt-1'
+    })
+    expect(server.logger.info).toHaveBeenCalledWith(
+      'Movement event received: event event-1, movement movement-1, revision 2, type uk.gov.defra.dwt.movement.received'
+    )
+  })
+
+  test('Should log a message it cannot handle and leave it on the queue', async () => {
+    const sqs = fakeSqs([
+      {
+        MessageId: 'message-1',
+        ReceiptHandle: 'receipt-1',
+        Body: JSON.stringify({ ...event, revision: undefined }),
+        Attributes: { ApproximateReceiveCount: '3' }
+      }
+    ])
+    await startServer(sqs)
+
+    await vi.waitFor(() => {
+      expect(server.logger.error).toHaveBeenCalled()
+    })
+    const [error, logLine] = server.logger.error.mock.calls[0]
+    expect(error.message).toBe('Not a movement event: "revision" is required')
+    expect(logLine).toBe(
+      'Could not handle movement event (message message-1, event event-1, movement movement-1, revision unknown, attempt 3): Not a movement event: "revision" is required'
+    )
+    expect(sentCommands(sqs, DeleteMessageCommand)).toHaveLength(0)
+  })
+
+  test('Should delete an event that is not a movement event without handling it', async () => {
+    const sqs = fakeSqs([
+      {
+        MessageId: 'message-1',
+        ReceiptHandle: 'receipt-1',
+        Body: JSON.stringify({
+          ...event,
+          type: 'uk.gov.defra.dwt.organisation.registered',
+          data: {}
+        })
+      }
+    ])
+    await startServer(sqs)
+
+    await vi.waitFor(() => {
+      expect(sentCommands(sqs, DeleteMessageCommand)).toHaveLength(1)
+    })
+    expect(server.logger.info).toHaveBeenCalledWith(
+      "Ignoring an event that isn't a movement event (message message-1, event event-1, movement movement-1, revision 2)"
+    )
+    expect(server.logger.error).not.toHaveBeenCalled()
+  })
+
+  test('Should ask SQS how many times a message has been received', async () => {
+    const sqs = fakeSqs([])
+    await startServer(sqs)
+
+    await vi.waitFor(() => {
+      expect(sentCommands(sqs, ReceiveMessageCommand).length).toBeGreaterThan(0)
+    })
+    expect(
+      sentCommands(sqs, ReceiveMessageCommand)[0].input.AttributeNames
+    ).toContain('ApproximateReceiveCount')
+  })
+
+  test('Should log an error from SQS, then wait before polling again', async () => {
+    const sqs = fakeSqs([], new Error('socket hang up'))
+    await startServer(sqs)
+
+    await vi.waitFor(() => {
+      expect(server.logger.error).toHaveBeenCalled()
+    })
+    expect(server.logger.error.mock.calls[0][1]).toMatch(
+      new RegExp(`^Movement events queue ${queueName} error: .*socket hang up`)
+    )
+
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    // The first poll after an error was already scheduled, so it goes at once
+    expect(sentCommands(sqs, ReceiveMessageCommand).length).toBeLessThanOrEqual(
+      2
+    )
+  })
+
+  test('Should stop reading from the queue when the server stops', async () => {
+    const sqs = fakeSqs([])
+    await startServer(sqs)
+    await server.stop()
+
+    const receivesAtStop = sentCommands(sqs, ReceiveMessageCommand).length
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(sentCommands(sqs, ReceiveMessageCommand)).toHaveLength(
+      receivesAtStop
+    )
+  })
+
+  test('Should cancel the poll in progress when the server stops, without logging it', async () => {
+    const sqs = fakeSqs([])
+    // A long poll that waits until it's cancelled
+    sqs.send.mockImplementation(async (command, { abortSignal } = {}) => {
+      if (command instanceof GetQueueUrlCommand) {
+        return { QueueUrl: queueUrl }
+      }
+
+      return new Promise((resolve, reject) => {
+        abortSignal?.addEventListener('abort', () =>
+          reject(new Error('Request aborted'))
+        )
+      })
+    })
+    await startServer(sqs)
+    await vi.waitFor(() => {
+      expect(sentCommands(sqs, ReceiveMessageCommand)).toHaveLength(1)
+    })
+
+    await server.stop()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(sqs.send.mock.calls.at(-1)[1].abortSignal.aborted).toBe(true)
+    expect(server.logger.error).not.toHaveBeenCalled()
+  })
+})

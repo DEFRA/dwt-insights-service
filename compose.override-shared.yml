@@ -1,0 +1,39 @@
+# dwt-insights-service's additions to the shared stack (see compose.yml)
+
+services:
+  dwt-insights-service:
+    # Paths here resolve against the shared file's folder, so use where compose
+    # is run from: this repo's root
+    build:
+      context: ${PWD}
+      target: development
+    volumes:
+      - ${PWD}/src:/home/node/src:Z
+      - ${PWD}/package.json:/home/node/package.json:Z
+    # The debugger has no authentication, so it listens on every address inside
+    # the container (for Docker to forward to) but is only published on this
+    # machine's loopback, not to the network. 9230, as client sync's has 9229
+    command: ['node', '--watch', '--inspect=0.0.0.0:9229', './src']
+    ports:
+      - '3008:3001'
+      - '127.0.0.1:9230:9229'
+    depends_on:
+      # Healthy once it has created the movement events topic and this
+      # service's queue
+      floci:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    # The shared stack's test AWS credentials and region
+    env_file:
+      - 'aws.env'
+    environment:
+      PORT: 3001
+      NODE_ENV: development
+      AWS_EMF_ENVIRONMENT: Local
+      ENVIRONMENT: local
+      LOG_LEVEL: debug
+      AWS_ENDPOINT_URL: http://floci:4566
+      MONGO_URI: mongodb://mongodb:27017/?replicaSet=rs0&directConnection=true
+    networks:
+      - cdp-tenant
