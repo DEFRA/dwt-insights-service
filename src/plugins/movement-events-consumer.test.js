@@ -217,29 +217,65 @@ describe('#movementEventsConsumer', () => {
     )
   })
 
-  test('Should cancel the poll in progress when the server stops, without logging it', async () => {
+  test('Should finish handling a message received while stopping, before the server stops', async () => {
     const sqs = fakeSqs([])
-    // A long poll that waits until it's cancelled
+    // One long poll, which is cancelled if its abort signal fires, and which
+    // otherwise receives a message once the test releases it
+    let releaseReceive
+    let receives = 0
     sqs.send.mockImplementation(async (command, { abortSignal } = {}) => {
       if (command instanceof GetQueueUrlCommand) {
         return { QueueUrl: queueUrl }
       }
 
-      return new Promise((resolve, reject) => {
-        abortSignal?.addEventListener('abort', () =>
-          reject(new Error('Request aborted'))
-        )
-      })
+      if (command instanceof ReceiveMessageCommand) {
+        receives++
+
+        return new Promise((resolve, reject) => {
+          abortSignal?.addEventListener('abort', () =>
+            reject(new Error('Request aborted'))
+          )
+          releaseReceive = () =>
+            resolve({
+              Messages: [
+                {
+                  MessageId: 'message-1',
+                  ReceiptHandle: 'receipt-1',
+                  Body: JSON.stringify(event)
+                }
+              ]
+            })
+        })
+      }
+
+      return {}
     })
     await startServer(sqs)
     await vi.waitFor(() => {
-      expect(sentCommands(sqs, ReceiveMessageCommand)).toHaveLength(1)
+      expect(receives).toBe(1)
     })
 
-    await server.stop()
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    const stopping = server.stop()
+    releaseReceive()
+    await stopping
 
-    expect(sqs.send.mock.calls.at(-1)[1].abortSignal.aborted).toBe(true)
+    expect(sentCommands(sqs, DeleteMessageCommand)).toHaveLength(1)
+    expect(server.logger.info).toHaveBeenCalledWith(
+      expect.stringContaining('Movement event received: event event-1')
+    )
     expect(server.logger.error).not.toHaveBeenCalled()
+    expect(receives).toBe(1)
+  })
+
+  test('Should wait 10 seconds for messages in each poll', async () => {
+    const sqs = fakeSqs([])
+    await startServer(sqs)
+
+    await vi.waitFor(() => {
+      expect(sentCommands(sqs, ReceiveMessageCommand).length).toBeGreaterThan(0)
+    })
+    expect(
+      sentCommands(sqs, ReceiveMessageCommand)[0].input.WaitTimeSeconds
+    ).toBe(10)
   })
 })

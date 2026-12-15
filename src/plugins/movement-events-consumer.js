@@ -9,6 +9,17 @@ import {
 // How long to wait before polling again after an error from SQS
 const retryAfterErrorMs = 10_000
 
+// How long each poll waits for a message. Shorter than sqs-consumer's default
+// of 20 seconds, as shutdown waits for the poll in progress to finish
+const pollWaitSeconds = 10
+
+// How long shutdown waits for the poll in progress, and the handling of any
+// messages it received, to finish. After that the server has up to 10 seconds
+// to finish HTTP requests (see pulse.js), which together fit within the 30
+// seconds ECS allows by default between asking a task to stop and killing it.
+// A message still being handled when this runs out is delivered again later
+const stopWaitMs = 15_000
+
 /**
  * Reads movement events from the insights service's queue, which is subscribed
  * to waste-movement-backend's events topic.
@@ -48,6 +59,8 @@ export const movementEventsConsumer = {
         sqs,
         // How many times the message has been received, to log on failure
         messageSystemAttributeNames: ['ApproximateReceiveCount'],
+        waitTimeSeconds: pollWaitSeconds,
+        pollingCompleteWaitTimeMs: stopWaitMs,
         handleMessage: async (message) => {
           const event = parseMovementEvent(message.Body)
 
@@ -67,8 +80,6 @@ export const movementEventsConsumer = {
         }
       })
 
-      let isStopping = false
-
       consumer.on('processing_error', (error, message) => {
         const attempt = message.Attributes?.ApproximateReceiveCount ?? 'unknown'
         // The handler's own error, without the consumer's wrapping
@@ -82,11 +93,6 @@ export const movementEventsConsumer = {
 
       // Errors from SQS itself, such as failing to receive or delete
       consumer.on('error', (error, message) => {
-        // Stopping cancels the poll in progress, which isn't worth logging
-        if (isStopping) {
-          return
-        }
-
         // Wait before polling again, rather than retrying at once, which while
         // SQS can't be reached would log errors as fast as they happen
         consumer.updateOption('pollingWaitTimeMs', retryAfterErrorMs)
@@ -114,13 +120,20 @@ export const movementEventsConsumer = {
         server.logger.info(`Reading movement events from ${queueName}`)
       })
 
-      // Stops polling before Mongo closes on stop. Aborting cancels the long
-      // poll, and any delete in progress, so a message being handled is
-      // delivered again. Stop doesn't wait for a handler that's still running,
-      // which is fine while handling only logs, but not once it writes to Mongo
-      server.ext('onPreStop', () => {
-        isStopping = true
-        consumer.stop({ abort: true })
+      // Before Mongo closes on stop, stop polling and wait for the poll in
+      // progress, and the handling of any messages it received, to finish.
+      // Cancelling the poll instead would lose an attempt at any message SQS
+      // had just handed over, and could leave a message half handled
+      server.ext('onPreStop', async () => {
+        // Stopping again would never say it had stopped
+        if (!consumer.status.isRunning) {
+          return
+        }
+
+        await new Promise((resolve) => {
+          consumer.once('stopped', resolve)
+          consumer.stop()
+        })
 
         if (isOwnClient) {
           sqs.destroy()
