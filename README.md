@@ -14,6 +14,7 @@ Produces insights from waste movement records for regulators to analyse, startin
   - [Formatting](#formatting)
     - [Windows prettier issue](#windows-prettier-issue)
 - [API endpoints](#api-endpoints)
+- [Movement events](#movement-events)
 - [Development helpers](#development-helpers)
   - [MongoDB Locks](#mongodb-locks)
   - [Proxy](#proxy)
@@ -65,6 +66,8 @@ To run the application in `development` mode run:
 ```bash
 npm run dev
 ```
+
+It needs a queue to read movement events from, so set the local stack's settings first (see [Movement events](#movement-events)), for example in a `.env` file, which `npm run dev` loads.
 
 ### Testing
 
@@ -119,6 +122,50 @@ git config --global core.autocrlf false
 | `GET: /health`       | Health                         |
 | `GET: /example    `  | Example API (remove as needed) |
 | `GET: /example/<id>` | Example API (remove as needed) |
+
+## Movement events
+
+The service reads movement events from its queue, `dwt_insights_service_movements`, which is subscribed to waste-movement-backend's topic, `waste_movement_backend_events` ([DWT ADR 6](https://eaflood.atlassian.net/wiki/spaces/SP2/pages/6606391670)). Each event is a CloudEvent in its JSON format, carrying the whole movement at a revision:
+
+```json
+{
+  "specversion": "1.0",
+  "id": "4f0c2a8e-6a51-4d4b-9a9e-2f1d1b7c3e10",
+  "source": "waste-movement-backend",
+  "type": "uk.gov.defra.dwt.movement.received",
+  "subject": "<the movement's id>",
+  "time": "2026-12-15T12:00:00.000Z",
+  "datacontenttype": "application/json",
+  "revision": 2,
+  "data": { "movement": {} }
+}
+```
+
+For now it logs each event and deletes it from the queue. Events of other kinds are deleted without being handled, as consumers ignore what they don't need. A message it can't handle stays on the queue, so SQS delivers it again after 60 seconds, and after three attempts moves it to `dwt_insights_service_movements-deadletter`. Each failure is logged with whatever it could read of the event's id, movement and revision.
+
+To publish one to the local stack:
+
+```bash
+AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test aws sns publish \
+  --endpoint-url http://localhost:3006 --region eu-west-2 \
+  --topic-arn arn:aws:sns:eu-west-2:000000000000:waste_movement_backend_events \
+  --message '{"specversion":"1.0","id":"event-1","source":"waste-movement-backend","type":"uk.gov.defra.dwt.movement.received","subject":"movement-1","revision":1,"data":{"movement":{}}}'
+```
+
+To run the service outside Docker against the local stack, set:
+
+```bash
+AWS_ENDPOINT_URL=http://localhost:3006
+AWS_ACCESS_KEY_ID=test
+AWS_SECRET_ACCESS_KEY=test
+# The shared stack's MongoDB is a replica set that names itself mongodb:27017,
+# which only resolves inside Docker
+MONGO_URI=mongodb://localhost:27017/?directConnection=true
+# 3001 is taken by the shared stack's external API
+PORT=3008
+```
+
+The service won't start if it can't find its queue. Set `MOVEMENT_EVENTS_CONSUMER_ENABLED=false` to run it without one.
 
 ## Development helpers
 
@@ -193,20 +240,15 @@ docker run -e PORT=3001 -p 3001:3001 dwt-insights-service
 
 ### Docker Compose
 
-A local environment with:
-
-- Floci for AWS services (S3, SQS, SNS etc)
-- Redis
-- MongoDB
-- This service.
-- A commented out frontend example.
+The stack is defined once in digital-waste-tracking-uat ([shared-compose/](https://github.com/DEFRA/digital-waste-tracking-uat/tree/main/shared-compose)) and shared with the other service repos. `compose.yml` includes it and `compose.override-shared.yml` adds this service, built from your checkout, with the debugger on `127.0.0.1:9230`.
 
 ```bash
-docker compose up --build -d
+docker compose up --build -d dwt-insights-service
 ```
 
-Mock AWS resources can be created when Floci starts up by editing the scripts in `./compose/floci/start.d/`.
-MongoDB records can also be created when Mongo starts by editing the scripts in `./compose/mongo/`.
+The shared stack publishes the same ports whichever repo runs it, so stop any other repo's copy first.
+
+The service is available at `http://localhost:3008`. The shared stack's Floci has the movement events topic and this service's queue, so you can publish an event to see it handled (see [Movement events](#movement-events)).
 
 ### Dependabot
 

@@ -112,6 +112,28 @@ export const config = convict({
       }
     }
   },
+  aws: {
+    region: {
+      doc: 'AWS region',
+      format: String,
+      default: 'eu-west-2',
+      env: 'AWS_REGION'
+    }
+  },
+  movementEvents: {
+    isConsumerEnabled: {
+      doc: 'Whether to read movement events from the queue',
+      format: Boolean,
+      default: !isTest,
+      env: 'MOVEMENT_EVENTS_CONSUMER_ENABLED'
+    },
+    queueName: {
+      doc: "The queue subscribed to waste-movement-backend's events topic",
+      format: String,
+      default: 'dwt_insights_service_movements',
+      env: 'MOVEMENT_EVENTS_QUEUE_NAME'
+    }
+  },
   httpProxy: {
     doc: 'HTTP Proxy URL',
     format: String,
