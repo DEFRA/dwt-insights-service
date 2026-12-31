@@ -8,6 +8,8 @@ import { refDataAuthHeaders } from '#/ref-data/ref-data-auth-headers.js'
 // to finish within the consumer's 15 seconds to stop
 const requestTimeoutMs = 12_000
 
+const notFoundStatus = 404
+
 /**
  * A permit as DWT Ref Data returns it: its internal format, with when ref data
  * got it from the source. Only the fields used here are listed
@@ -38,7 +40,8 @@ const permitSchema = Joi.object({
  */
 export async function getPermit(permitNumber) {
   // Encoded, as permit numbers can have slashes in
-  const url = `${config.get('refData.url').replace(/\/+$/, '')}/permit/${encodeURIComponent(permitNumber)}`
+  const baseUrl = config.get('refData.url')
+  const url = `${baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl}/permit/${encodeURIComponent(permitNumber)}`
 
   // Before the request, so a failure to get a token says so
   const headers = await refDataAuthHeaders()
@@ -49,14 +52,14 @@ export async function getPermit(permitNumber) {
       headers,
       signal: AbortSignal.timeout(requestTimeoutMs)
     })
-  } catch (error) {
-    const reason = error.cause?.code ?? error.message
+  } catch (fetchError) {
+    const reason = fetchError.cause?.code ?? fetchError.message
     throw new Error(`Could not reach DWT Ref Data: ${reason}`, {
-      cause: error
+      cause: fetchError
     })
   }
 
-  if (response.status === 404) {
+  if (response.status === notFoundStatus) {
     return null
   }
 
@@ -69,12 +72,12 @@ export async function getPermit(permitNumber) {
   let body
   try {
     body = await response.json()
-  } catch (error) {
+  } catch (readError) {
     // No body, as before ref data looked permits up, is an invalid permit,
     // but running out of time while reading it isn't
-    if (error.name === 'TimeoutError') {
-      throw new Error(`Could not reach DWT Ref Data: ${error.message}`, {
-        cause: error
+    if (readError.name === 'TimeoutError') {
+      throw new Error(`Could not reach DWT Ref Data: ${readError.message}`, {
+        cause: readError
       })
     }
   }
