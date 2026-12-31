@@ -11,6 +11,7 @@ import { pulse } from '#/plugins/pulse.js'
 import { requestTracing } from '#/plugins/request-tracing.js'
 import { metrics } from '@defra/cdp-metrics'
 import { movementEventsConsumer } from '#/plugins/movement-events-consumer.js'
+import { generateInsight } from '#/insights/generate-insight.js'
 
 export async function createServer() {
   const server = Hapi.server({
@@ -65,7 +66,9 @@ export async function createServer() {
       plugin: movementEventsConsumer,
       options: {
         queueName: config.get('movementEvents.queueName'),
-        region: config.get('aws.region')
+        region: config.get('aws.region'),
+        handleMovementEvent: (event) =>
+          generateInsight(event, { db: server.db, logger: server.logger })
       }
     })
   }

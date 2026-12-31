@@ -15,6 +15,7 @@ Produces insights from waste movement records for regulators to analyse, startin
     - [Windows prettier issue](#windows-prettier-issue)
 - [API endpoints](#api-endpoints)
 - [Movement events](#movement-events)
+- [Insights](#insights)
 - [Development helpers](#development-helpers)
   - [MongoDB Locks](#mongodb-locks)
   - [Proxy](#proxy)
@@ -139,7 +140,7 @@ The service reads movement events from its queue, `dwt_insights_service_movement
 }
 ```
 
-For now it logs each event and deletes it from the queue. Events of other kinds are deleted without being handled, as consumers ignore what they don't need. A message it can't handle stays on the queue, so SQS delivers it again after 60 seconds, and after three attempts moves it to `dwt_insights_service_movements-deadletter`. Each failure is logged with whatever it could read of the event's id, movement and revision.
+It makes an [insight](#insights) from each movement event, then deletes it from the queue. Events of other kinds are deleted without being handled, as consumers ignore what they don't need. A message it can't handle stays on the queue, so SQS delivers it again after 60 seconds, and after three attempts moves it to `dwt_insights_service_movements-deadletter`. Each failure is logged with whatever it could read of the event's id, movement and revision.
 
 To publish one to the local stack:
 
@@ -164,6 +165,39 @@ PORT=3008
 ```
 
 The service won't start if it can't find its queue. Set `MOVEMENT_EVENTS_CONSUMER_ENABLED=false` to run it without one.
+
+## Insights
+
+For each movement event, the service looks the receiver's permit (`receiver.authorisationNumber`) up in [DWT Ref Data](https://github.com/DEFRA/dwt-ref-data-service) and, if ref data has it, saves an insight to the `insights` collection:
+
+```json
+{
+  "insightId": "0b6f7d7e-…",
+  "movementId": "26ABCDEF",
+  "movementRevision": 1,
+  "createdAt": "2026-12-31T10:00:00.000Z",
+  "permits": [
+    {
+      "role": "receiver",
+      "permitNumber": "EPR/AB1234CD",
+      "hasValidPermit": true,
+      "permitRegulator": "NRW",
+      "permitDataReceivedAt": "2026-12-30T09:00:00.000Z"
+    }
+  ]
+}
+```
+
+- Ref data only has Welsh permits so far, so `hasValidPermit` is only ever `true`. When ref data doesn't have the permit there's no insight, as the permit may still be valid (an English one, for example).
+- `permitDataReceivedAt` is when ref data got the permit from its source.
+- There's one insight for each revision of a movement, so an event delivered twice is saved once.
+- If ref data can't be reached or fails, the event stays on the queue to be tried again.
+
+- The permit number is looked up in capitals and without surrounding spaces, as a movement can have it in any case.
+
+It calls ref data in its own environment, or at `DWT_REF_DATA_SERVICE_URL` if set, with an AWS STS token for `DWT_REF_DATA_SERVICE_STS_AUDIENCE` (CDP's service-to-service auth). Without an audience it sends no token, for a ref data running locally.
+
+Ref data isn't in the shared stack, so locally the service expects it on `http://localhost:3002`. Run [dwt-ref-data-service](https://github.com/DEFRA/dwt-ref-data-service) there with `PORT=3002`, or set `DWT_REF_DATA_SERVICE_URL`. Inside Docker, `localhost` is the container, so use `http://host.docker.internal:3002`.
 
 ## Development helpers
 

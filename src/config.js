@@ -134,6 +134,22 @@ export const config = convict({
       env: 'MOVEMENT_EVENTS_QUEUE_NAME'
     }
   },
+  refData: {
+    url: {
+      doc: "DWT Ref Data Service URL, which insights look permits up in. Defaults to the environment's own",
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'DWT_REF_DATA_SERVICE_URL'
+    },
+    stsAudience: {
+      doc: "Call DWT Ref Data with an AWS STS token for this audience (CDP's service-to-service auth). Ref data must accept STS tokens for this audience, as its STS_AUDIENCE. Unset sends no token, for a ref data running locally without auth",
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'DWT_REF_DATA_SERVICE_STS_AUDIENCE'
+    }
+  },
   httpProxy: {
     doc: 'HTTP Proxy URL',
     format: String,
@@ -150,5 +166,19 @@ export const config = convict({
     }
   }
 })
+
+// Ref data in the same environment, unless DWT_REF_DATA_SERVICE_URL says
+// otherwise. Locally it isn't in the shared stack, so run it on port 3002
+const refDataUrls = {
+  local: 'http://localhost:3002'
+}
+const cdpEnvironment = config.get('cdpEnvironment')
+config.set(
+  'refData.url',
+  // Not ??, so an empty DWT_REF_DATA_SERVICE_URL counts as unset
+  config.get('refData.url') ||
+    refDataUrls[cdpEnvironment] ||
+    `https://dwt-ref-data-service.${cdpEnvironment}.cdp-int.defra.cloud`
+)
 
 config.validate({ allowed: 'strict' })

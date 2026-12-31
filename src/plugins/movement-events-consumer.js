@@ -37,6 +37,9 @@ export const movementEventsConsumer = {
      * @param {object} options - The plugin's options
      * @param {string} options.queueName - The queue's name
      * @param {string} options.region - The queue's AWS region
+     * @param {(event: import('#/movement-events/movement-event.js').MovementEvent) => Promise<unknown>} options.handleMovementEvent
+     * - Handles each movement event. If it throws, the message stays on the
+     * queue to be tried again
      * @param {SQSClient} [options.sqs] - The SQS client, for tests
      */
     register: async (server, options) => {
@@ -74,6 +77,8 @@ export const movementEventsConsumer = {
           server.logger.info(
             `Movement event received: event ${event.eventId}, movement ${event.movementId}, revision ${event.revision}, type ${event.type}`
           )
+
+          await options.handleMovementEvent(event)
 
           // Returning the message deletes it from the queue
           return message
