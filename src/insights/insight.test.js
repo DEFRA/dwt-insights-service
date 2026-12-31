@@ -15,7 +15,7 @@ const permit = {
   permitType: 'Standard Rules',
   operator: { name: 'Operator Ltd' },
   source: 'natural_resources_wales_api',
-  createdAt: '2026-12-30T09:00:00.000Z'
+  fetchedAt: '2026-12-30T09:00:00.000Z'
 }
 
 const now = new Date('2026-12-31T10:00:00.000Z')

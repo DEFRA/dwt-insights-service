@@ -16,7 +16,7 @@ const notFoundStatus = 404
  * @typedef {object} Permit
  * @property {string} permitNumber
  * @property {string} source - Where ref data got it, e.g. natural_resources_wales_api
- * @property {string} createdAt - When ref data got it from the source
+ * @property {string} fetchedAt - When ref data got it from the source
  */
 
 // Only the fields used here are checked, and any others are allowed. Required,
@@ -24,7 +24,7 @@ const notFoundStatus = 404
 const permitSchema = Joi.object({
   permitNumber: Joi.string().required(),
   source: Joi.string().required(),
-  createdAt: Joi.string().isoDate().required()
+  fetchedAt: Joi.string().isoDate().required()
 })
   .unknown()
   .required()

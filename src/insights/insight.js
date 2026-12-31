@@ -60,7 +60,7 @@ export function buildInsight(
         permitNumber,
         hasValidPermit: true,
         ...(permitRegulator && { permitRegulator }),
-        permitDataReceivedAt: new Date(receiverPermit.createdAt)
+        permitDataReceivedAt: new Date(receiverPermit.fetchedAt)
       }
     ]
   }

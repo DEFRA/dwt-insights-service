@@ -9,7 +9,7 @@ vi.mock('#/ref-data/ref-data-auth-headers.js', () => ({
 const permit = {
   permitNumber: 'EPR/AB1234CD',
   source: 'natural_resources_wales_api',
-  createdAt: '2026-12-30T09:00:00.000Z'
+  fetchedAt: '2026-12-30T09:00:00.000Z'
 }
 
 describe('#getPermit', () => {
@@ -72,8 +72,8 @@ describe('#getPermit', () => {
 
   test.each([
     ['no permit number', { ...permit, permitNumber: undefined }],
-    ['no date it got it', { ...permit, createdAt: undefined }],
-    ['a date it got it that is not a date', { ...permit, createdAt: 'soon' }],
+    ['no date it got it', { ...permit, fetchedAt: undefined }],
+    ['a date it got it that is not a date', { ...permit, fetchedAt: 'soon' }],
     ['no source', { ...permit, source: undefined }]
   ])(
     'Should fail when ref data gives a permit with %s, so the event is tried again',

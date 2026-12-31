@@ -19,7 +19,7 @@ const event = eventWithReceiver({
 const permit = {
   permitNumber: 'EPR/AB1234CD',
   source: 'natural_resources_wales_api',
-  createdAt: '2026-12-30T09:00:00.000Z'
+  fetchedAt: '2026-12-30T09:00:00.000Z'
 }
 
 describe('#generateInsight', () => {
