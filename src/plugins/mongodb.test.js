@@ -26,6 +26,18 @@ describe('#mongoDb', () => {
     test('MongoDb should have expected namespace', () => {
       expect(server.db.namespace).toBe('dwt-insights-service')
     })
+
+    test('MongoDb should allow one insight for each revision of a movement', async () => {
+      const indexes = await server.db.collection('insights').indexes()
+
+      expect(indexes).toContainEqual(
+        expect.objectContaining({
+          name: 'movementId_movementRevision_unique',
+          key: { movementId: 1, movementRevision: 1 },
+          unique: true
+        })
+      )
+    })
   })
 
   describe('Shut down', () => {

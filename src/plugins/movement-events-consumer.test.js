@@ -59,6 +59,11 @@ const sentCommands = (sqs, Command) =>
 
 describe('#movementEventsConsumer', () => {
   let server
+  let handleMovementEvent
+
+  beforeEach(() => {
+    handleMovementEvent = vi.fn().mockResolvedValue(undefined)
+  })
 
   async function startServer(sqs) {
     server = Hapi.server()
@@ -68,7 +73,7 @@ describe('#movementEventsConsumer', () => {
     })
     await server.register({
       plugin: movementEventsConsumer,
-      options: { queueName, region: 'eu-west-2', sqs }
+      options: { queueName, region: 'eu-west-2', sqs, handleMovementEvent }
     })
     await server.start()
   }
@@ -98,7 +103,7 @@ describe('#movementEventsConsumer', () => {
     await expect(
       server.register({
         plugin: movementEventsConsumer,
-        options: { queueName, region: 'eu-west-2', sqs }
+        options: { queueName, region: 'eu-west-2', sqs, handleMovementEvent }
       })
     ).rejects.toThrow('The queue does not exist')
     expect(server.logger.error.mock.calls[0][1]).toBe(
@@ -106,7 +111,7 @@ describe('#movementEventsConsumer', () => {
     )
   })
 
-  test('Should log a movement event and delete it from the queue', async () => {
+  test('Should log a movement event, handle it, and delete it from the queue', async () => {
     const sqs = fakeSqs([
       {
         MessageId: 'message-1',
@@ -126,6 +131,37 @@ describe('#movementEventsConsumer', () => {
     expect(server.logger.info).toHaveBeenCalledWith(
       'Movement event received: event event-1, movement movement-1, revision 2, type uk.gov.defra.dwt.movement.received'
     )
+    expect(handleMovementEvent).toHaveBeenCalledWith({
+      eventId: 'event-1',
+      type: 'uk.gov.defra.dwt.movement.received',
+      movementId: 'movement-1',
+      revision: 2,
+      time: undefined,
+      movement: {}
+    })
+  })
+
+  test('Should leave a movement event on the queue when handling it fails', async () => {
+    handleMovementEvent.mockRejectedValue(
+      new Error('DWT Ref Data responded 500 to a permit lookup')
+    )
+    const sqs = fakeSqs([
+      {
+        MessageId: 'message-1',
+        ReceiptHandle: 'receipt-1',
+        Body: JSON.stringify(event),
+        Attributes: { ApproximateReceiveCount: '1' }
+      }
+    ])
+    await startServer(sqs)
+
+    await vi.waitFor(() => {
+      expect(server.logger.error).toHaveBeenCalled()
+    })
+    expect(server.logger.error.mock.calls[0][1]).toBe(
+      'Could not handle movement event (message message-1, event event-1, movement movement-1, revision 2, attempt 1): DWT Ref Data responded 500 to a permit lookup'
+    )
+    expect(sentCommands(sqs, DeleteMessageCommand)).toHaveLength(0)
   })
 
   test('Should log a message it cannot handle and leave it on the queue', async () => {
@@ -171,6 +207,7 @@ describe('#movementEventsConsumer', () => {
       "Ignoring an event that isn't a movement event (message message-1, event event-1, movement movement-1, revision 2)"
     )
     expect(server.logger.error).not.toHaveBeenCalled()
+    expect(handleMovementEvent).not.toHaveBeenCalled()
   })
 
   test('Should ask SQS how many times a message has been received', async () => {

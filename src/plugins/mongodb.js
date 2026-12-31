@@ -1,6 +1,8 @@
 import { MongoClient } from 'mongodb'
 import { LockManager } from 'mongo-locks'
 
+import { insightsCollectionName } from '#/insights/insight.js'
+
 export const mongoDb = {
   plugin: {
     name: 'mongodb',
@@ -40,4 +42,12 @@ export const mongoDb = {
 
 async function createIndexes(db) {
   await db.collection('mongo-locks').createIndex({ id: 1 })
+
+  // One insight for each revision of a movement
+  await db
+    .collection(insightsCollectionName)
+    .createIndex(
+      { movementId: 1, movementRevision: 1 },
+      { name: 'movementId_movementRevision_unique', unique: true }
+    )
 }
